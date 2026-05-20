@@ -81,6 +81,9 @@ static ko_longopt_t long_options[] = {
     { "ul-m",     ko_required_argument, 363},
     { "rl-cut",     ko_required_argument, 364},
     { "sc-cut",     ko_required_argument, 365},
+    { "bam",            ko_required_argument, 380},
+    { "pileup",         ko_required_argument, 381},
+    { "delta",      ko_required_argument, 382},
     // { "path-round",     ko_required_argument, 348},
 	{ 0, 0, 0 }
 };
@@ -235,6 +238,15 @@ void Print_H(hifiasm_opt_t* asm_opt)
     fprintf(stderr, "    --sc-cut     INT\n");
     fprintf(stderr, "                 filter out ONT simplex reads with a mean base quality score below <INT> [%ld]\n", asm_opt->sc_cut);
 
+    fprintf(stderr, "  Methylation-aware minimizers (experimental):\n");
+    fprintf(stderr, "    --bam        FILE\n");
+    fprintf(stderr, "                 input BAM with MM/ML tags; replaces the FASTQ input. Sequences are taken from\n");
+    fprintf(stderr, "                 the BAM (reverse-complemented to original orientation for reverse-aligned\n");
+    fprintf(stderr, "                 records). Required to enable the methylation-aware sketch.\n");
+    fprintf(stderr, "    --pileup     FILE\n");
+    fprintf(stderr, "                 bedMethyl pileup used to override low-confidence per-read CpG calls (optional).\n");
+    fprintf(stderr, "    --delta FLOAT\n");
+    fprintf(stderr, "                 confidence band; a call counts as confident when |p - 0.5| > T [%.2f]\n", asm_opt->meth_threshold);
 
     fprintf(stderr, "Example: ./hifiasm -o NA12878.asm -t 32 NA12878.fq.gz\n");
     fprintf(stderr, "See `https://hifiasm.readthedocs.io/en/latest/' or `man ./hifiasm.1' for complete documentation.\n");
@@ -373,7 +385,11 @@ void init_opt(hifiasm_opt_t* asm_opt)
 
     asm_opt->rl_cut = 1000;
     asm_opt->sc_cut = 10;
-}   
+
+    asm_opt->meth_bam = NULL;
+    asm_opt->meth_pileup = NULL;
+    asm_opt->meth_threshold = 0.3f;
+}
 
 void destory_enzyme(enzyme* f)
 {
@@ -485,9 +501,14 @@ static int check_fq_files(enzyme* f, const char* opt, int32_t is_fq)
 
 int check_option(hifiasm_opt_t* asm_opt)
 {
-    if(asm_opt->read_file_names == NULL || asm_opt->num_reads == 0)
+    if(asm_opt->meth_bam == NULL && (asm_opt->read_file_names == NULL || asm_opt->num_reads == 0))
     {
-        fprintf(stderr, "[ERROR] missing input: please specify a read file\n");
+        fprintf(stderr, "[ERROR] missing input: please specify a read file or --bam\n");
+        return 0;
+    }
+    if(asm_opt->meth_bam != NULL && asm_opt->num_reads > 0)
+    {
+        fprintf(stderr, "[ERROR] --bam supersedes positional FASTQ inputs; pass either, not both\n");
         return 0;
     }
 
@@ -1003,6 +1024,12 @@ int CommandLine_process(int argc, char *argv[], hifiasm_opt_t* asm_opt)
             asm_opt->rl_cut = atol(opt.arg);
         } else if (c == 365) {
             asm_opt->sc_cut = atol(opt.arg);
+        } else if (c == 380) {
+            asm_opt->meth_bam = opt.arg;
+        } else if (c == 381) {
+            asm_opt->meth_pileup = opt.arg;
+        } else if (c == 382) {
+            asm_opt->meth_threshold = atof(opt.arg);
         } else if (c == 'l') {   ///0: disable purge_dup; 1: purge containment; 2: purge overlap
             asm_opt->purge_level_primary = asm_opt->purge_level_trio = atoi(opt.arg);
         }
@@ -1023,13 +1050,13 @@ int CommandLine_process(int argc, char *argv[], hifiasm_opt_t* asm_opt)
     if(asm_opt->purge_level_primary > 2) asm_opt->purge_simi_thres = asm_opt->purge_simi_rate_l3;
     else asm_opt->purge_simi_thres = asm_opt->purge_simi_rate_l2;
     
-    if (argc == opt.ind)
+    if (argc == opt.ind && asm_opt->meth_bam == NULL)
     {
         Print_H(asm_opt);
         return 0;
     }
 
-    get_queries(argc, argv, &opt, asm_opt);
+    if (argc > opt.ind) get_queries(argc, argv, &opt, asm_opt);
 
     c = ((asm_opt->ar)?(asm_opt->ul_pst_join):(asm_opt->hifi_pst_join));
     if(c) {

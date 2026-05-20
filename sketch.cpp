@@ -7,6 +7,7 @@
 #include "ksort.h"
 #include "Correct.h"
 #include "kalloc.h"
+#include "meth.h"
 
 #define MAX_HIGH_OCC     8   // TODO: don't hard code if we need to tune this parameter
 #define MAX_MAX_HIGH_OCC 16
@@ -451,7 +452,7 @@ void sf##_refine_sketch(VType *p, ha_pt_t *pt, int32_t rlen, int32_t dp_min_len,
  * @param is_hpc homopolymer-compressed or not\
  * @param p      minimizers\
  */\
-void sf##_ha_sketch(const char *str, int len, int w, int k, uint32_t rid, int is_hpc, VType *p, const void *hf, int sample_dist, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, ha_pt_t *pt, int min_freq, int32_t dp_min_len, float dp_e, st_mt_t *mt, int32_t ws, int32_t is_unique, void *km)\
+void sf##_ha_sketch(const char *str, int len, int w, int k, uint32_t rid, int is_hpc, VType *p, const void *hf, int sample_dist, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, ha_pt_t *pt, int min_freq, int32_t dp_min_len, float dp_e, st_mt_t *mt, int32_t ws, int32_t is_unique, void *km, const meth_call_t *marks_override, uint32_t marks_override_n)\
 {   /**in default, w = 51, k = 51, is_hpc = 1**/\
     extern void *ha_ct_table;\
     static const HType dummy = { UINT64_MAX, (((uint64_t)1)<<RidBits) - 1, 0, 0, 0};\
@@ -460,6 +461,53 @@ void sf##_ha_sketch(const char *str, int len, int w, int k, uint32_t rid, int is
     HType buf[256], min = dummy;\
     uint32_t buf_p[256], min_s = (uint32_t)-1;\
     tiny_queue_t tq;\
+    /* methylation-aware: enabled when this read came through the meth_db source */\
+    const meth_call_t *sf##_marks = NULL;\
+    uint32_t sf##_marks_n = 0;\
+    uint32_t sf##_meth_lo = 0, sf##_meth_hi = 0;\
+    uint32_t *sf##_cpg = NULL;     /* raw read position of each CpG dyad's C */\
+    uint32_t *sf##_cpg_hpc = NULL; /* HPC slot index of each CpG dyad's C */\
+    uint32_t  sf##_cpg_n = 0;\
+    uint32_t  sf##_cpg_lo = 0, sf##_cpg_hi = 0;\
+    int       sf##_meth_on = (rid != HA_RID_NO_METH && meth_db_loaded() && rid < meth_db.n_reads);\
+    if (sf##_meth_on) {\
+        if (marks_override != NULL) {\
+            sf##_marks = marks_override;\
+            sf##_marks_n = marks_override_n;\
+        } else {\
+            sf##_marks = meth_db.reads[rid].a;\
+            sf##_marks_n = meth_db.reads[rid].n;\
+        }\
+        /* Walk the sequence run-by-run and record both the raw position and the HPC-slot index of each CpG dyad's C\
+		 * The HPC slot is used so that the meth mix is stable\
+         * across reads whose hp-lengths differ */\
+        if (len >= 2) {\
+            KMALLOC(km, sf##_cpg, (size_t)(len/2 + 1));\
+            KMALLOC(km, sf##_cpg_hpc, (size_t)(len/2 + 1));\
+            uint32_t sf##_slot = 0;\
+            int sf##_z = 0;\
+            while (sf##_z < len) {\
+                uint8_t sf##_bc = seq_nt4_table[(uint8_t)str[sf##_z]];\
+                int sf##_run_end = sf##_z + 1;\
+                if (sf##_bc >= 4) { sf##_z = sf##_run_end; continue; }\
+                if (is_hpc) {\
+                    while (sf##_run_end < len &&\
+                           seq_nt4_table[(uint8_t)str[sf##_run_end]] == sf##_bc)\
+                        sf##_run_end++;\
+                }\
+                if ((str[sf##_z] == 'C' || str[sf##_z] == 'c') && sf##_run_end < len) {\
+                    char sf##_g = str[sf##_run_end];\
+                    if (sf##_g == 'G' || sf##_g == 'g') {\
+                        sf##_cpg[sf##_cpg_n]     = (uint32_t)(sf##_run_end - 1);\
+                        sf##_cpg_hpc[sf##_cpg_n] = sf##_slot;\
+                        sf##_cpg_n++;\
+                    }\
+                }\
+                sf##_z = sf##_run_end;\
+                sf##_slot++;\
+            }\
+        }\
+    }\
     assert(len > 0 && (int64_t)(len) < (int64_t)((((uint64_t)1)<<PosBits)) && (int64_t)(rid) < (int64_t)((((uint64_t)1)<<RidBits)) && (w > 0 && w < 256) && (k > 0 && k <= 63));\
 	if (dbg_ct != NULL) dbg_ct->a.n = 0;\
     if (k_flag != NULL) {\
@@ -505,7 +553,38 @@ void sf##_ha_sketch(const char *str, int len, int w, int k, uint32_t rid, int is
             if (l >= k && kmer_span < 256) {\
                 uint64_t y;\
                 int32_t cnt, filtered;\
-                y = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);\
+                /* Methylation-aware hash: CpG whose dyad lies inside the k-mer contributes a mix\
+                 * with no CpGs in the k-mer the result reduces to the stock yak_hash */\
+                if (sf##_meth_on) {\
+                    int32_t sf##_s = i - kmer_span + 1;\
+                    while (sf##_cpg_hi < sf##_cpg_n && sf##_cpg[sf##_cpg_hi] < (uint32_t)i) sf##_cpg_hi++;\
+                    while (sf##_cpg_lo < sf##_cpg_hi && sf##_cpg[sf##_cpg_lo] < (uint32_t)sf##_s) sf##_cpg_lo++;\
+                    /* Advance marks window in lockstep */\
+                    while (sf##_meth_hi < sf##_marks_n && (int32_t)sf##_marks[sf##_meth_hi].position < i) sf##_meth_hi++;\
+                    while (sf##_meth_lo < sf##_meth_hi && (int32_t)sf##_marks[sf##_meth_lo].position < sf##_s) sf##_meth_lo++;\
+                    uint64_t sf##_mh_fwd = 0, sf##_mh_rc = 0;\
+                    uint32_t sf##_m_i = sf##_meth_lo;\
+                    /* tl just incremented to include this slot*/\
+                    uint32_t sf##_first_slot = (uint32_t)(tl - k);\
+                    for (uint32_t sf##_c_i = sf##_cpg_lo; sf##_c_i < sf##_cpg_hi; ++sf##_c_i) {\
+                        uint32_t sf##_cp = sf##_cpg[sf##_c_i];\
+                        while (sf##_m_i < sf##_meth_hi && sf##_marks[sf##_m_i].position < sf##_cp) sf##_m_i++;\
+                        uint8_t sf##_st = 0;\
+                        if (sf##_m_i < sf##_meth_hi && sf##_marks[sf##_m_i].position == sf##_cp) {\
+                            sf##_st = sf##_marks[sf##_m_i].state;\
+                            sf##_m_i++;\
+                        }\
+                        uint32_t sf##_off = sf##_cpg_hpc[sf##_c_i] - sf##_first_slot;\
+                        sf##_mh_fwd ^= meth_mark_mix(sf##_off, sf##_st);\
+                        sf##_mh_rc  ^= meth_mark_mix((uint32_t)k - 2u - sf##_off, sf##_st);\
+                    }\
+                    uint64_t sf##_y_fwd = yak_hash64_64(kmer[0]) + yak_hash64_64(kmer[1]) + sf##_mh_fwd;\
+                    uint64_t sf##_y_rc  = yak_hash64_64(kmer[2]) + yak_hash64_64(kmer[3]) + sf##_mh_rc;\
+                    if (sf##_y_fwd <= sf##_y_rc) { y = sf##_y_fwd; z = 0; }\
+                    else                          { y = sf##_y_rc;  z = 1; }\
+                } else {\
+                    y = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);\
+                }\
                 cnt = hf? ha_ft_cnt(hf, y) : 0;\
 				filtered = (cnt >= 1<<28);\
                 if(is_unique && (!filtered)) {\
@@ -576,6 +655,8 @@ void sf##_ha_sketch(const char *str, int len, int w, int k, uint32_t rid, int is
     if (dp_min_len > 0 && pt && mt) sf##_refine_sketch(p, pt, len, dp_min_len, dp_e, min_freq, mt, km);\
 	for (i = 0; i < (int)p->n; ++i) /**populate .rid as this was keeping counts**/\
 		p->a[i].rid = rid;\
+    if (sf##_cpg) kfree(km, sf##_cpg);\
+    if (sf##_cpg_hpc) kfree(km, sf##_cpg_hpc);\
 }
 
 HA_SC_INIT(mz1, ha_mz1_t, ha_mz1_v, 28, 27)

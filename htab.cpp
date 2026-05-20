@@ -9,6 +9,7 @@
 #include "ksort.h"
 #include "htab.h"
 #include "Process_Read.h"
+#include "meth.h"
 
 #define YAK_COUNTER_BITS 12
 #define YAK_N_COUNTS     (1<<YAK_COUNTER_BITS)
@@ -581,6 +582,7 @@ typedef struct { // global data structure for kt_pipeline()
 	int flag, create_new, is_store, uq;
 	uint64_t n_mz, n_seq; ///number of total reads
 	kseq_t *ks;
+	void   *bam_it;       /* meth_bam_iter_t* when --bam is used; NULL otherwise */
 	UC_Read ucr;
 	ha_ct_t *ct;
 	ha_pt_t *pt;
@@ -688,8 +690,9 @@ static void sf##_worker_for_mz(void *data, long i, int tid)\
 	/**get the corresponding minimzer vector of this read**/\
 	VType *b = &s->mz_buf[tid];\
 	s->mz_buf[tid].n = 0;\
-	sf##_ha_sketch(s->seq[i], s->len[i], s->p->opt->w, s->p->opt->k, s->n_seq0 + i, s->p->opt->is_HPC, b, s->p->flt_tab, asm_opt.mz_sample_dist, 0, 0, \
-	(s->p->pt&&(s->p->flag&HAF_COUNT_REFINE))?s->p->pt:NULL, s->p->opt->min_rcnt, asm_opt.dp_min_len, asm_opt.dp_e, &(s->mt[tid]), asm_opt.mz_rewin, s->uq, NULL);\
+	uint32_t sf##_rid = s->p->us_in ? HA_RID_NO_METH : (uint32_t)(s->n_seq0 + i);\
+	sf##_ha_sketch(s->seq[i], s->len[i], s->p->opt->w, s->p->opt->k, sf##_rid, s->p->opt->is_HPC, b, s->p->flt_tab, asm_opt.mz_sample_dist, 0, 0, \
+	(s->p->pt&&(s->p->flag&HAF_COUNT_REFINE))?s->p->pt:NULL, s->p->opt->min_rcnt, asm_opt.dp_min_len, asm_opt.dp_e, &(s->mt[tid]), asm_opt.mz_rewin, s->uq, NULL, NULL, 0);\
 	s->mz[i].n = s->mz[i].m = b->n;\
 	MALLOC(s->mz[i].a, b->n);\
 	MEMCPY(s->mz[i].a, b->a, b->n);\
@@ -754,6 +757,68 @@ static void *sf##_worker_count(void *data, int step, void *in) /** callback for 
 				++p->n_seq;\
 				s->sum_len += u->len;\
 				s->nk += u->len >= p->opt->k? u->len - p->opt->k + 1 : 0;\
+				if (s->sum_len >= p->opt->chunk_size)\
+					break;\
+			}\
+		} else if (p->bam_it) {\
+			meth_bam_iter_t *sf##_bit = (meth_bam_iter_t*)p->bam_it;\
+			while (1) {\
+				const char *sf##_nm; int sf##_nm_l;\
+				const char *sf##_sq; int sf##_sq_l;\
+				const char *sf##_q;\
+				const meth_call_t *sf##_calls; uint32_t sf##_n_calls;\
+				int sf##_r = meth_bam_iter_next(sf##_bit, &sf##_nm, &sf##_nm_l, &sf##_sq, &sf##_sq_l, &sf##_q, &sf##_calls, &sf##_n_calls);\
+				if (sf##_r <= 0) break;\
+				int l = sf##_sq_l - (int)(p->opt->adaLen) - (int)(p->opt->adaLen);\
+				if((l <= 0) || (l < asm_opt.rl_cut)) continue;\
+				if((asm_opt.is_sc) && (asm_opt.sc_cut > 0) && sf##_q && (!flt_quals((char*)(sf##_q+p->opt->adaLen), l, 33, asm_opt.sc_cut))) continue;\
+				if (p->n_seq >= 1<<28) {\
+					fprintf(stderr, "ERROR: this implementation supports no more than %d reads\n", 1<<28);\
+					exit(1);\
+				}\
+				if (p->rs_out) {\
+					if (p->flag & HAF_RS_WRITE_LEN) {\
+						assert(p->n_seq == p->rs_out->total_reads);\
+						ha_insert_read_len(p->rs_out, l, sf##_nm_l);\
+					} else if (p->flag & HAF_RS_WRITE_SEQ) {\
+						int i, n_N;\
+						assert(l == (int)p->rs_out->read_length[p->n_seq]);\
+						for (i = n_N = 0; i < l; ++i) \
+							if (seq_nt4_table[(uint8_t)sf##_sq[i+p->opt->adaLen]] >= 4)\
+								++n_N;\
+						ha_compress_base(Get_READ(*p->rs_out, p->n_seq), (char*)(sf##_sq+p->opt->adaLen), l, &p->rs_out->N_site[p->n_seq], n_N);\
+						memcpy(&p->rs_out->name[p->rs_out->name_index[p->n_seq]], sf##_nm, sf##_nm_l);\
+						if(p->rs_out->rsc && sf##_q) {\
+							ha_compress_qual(Get_QUAL(*p->rs_out, p->n_seq), (char*)(sf##_q+p->opt->adaLen), l, sc_bn, 33);\
+						}\
+					}\
+				}\
+				/* shift methylation calls by adaLen (drop ones in trimmed regions) and store */\
+				meth_db_grow_to((uint32_t)p->n_seq + 1);\
+				meth_db_reserve_rid((uint32_t)p->n_seq, sf##_n_calls);\
+				{ \
+					meth_calls_t *sf##_dst = &meth_db.reads[(uint32_t)p->n_seq];\
+					uint32_t sf##_kept = 0;\
+					for (uint32_t sf##_ci = 0; sf##_ci < sf##_n_calls; ++sf##_ci) {\
+						int32_t sf##_p = (int32_t)sf##_calls[sf##_ci].position - p->opt->adaLen;\
+						if (sf##_p < 0 || sf##_p >= l) continue;\
+						sf##_dst->a[sf##_kept].position = (uint32_t)sf##_p;\
+						sf##_dst->a[sf##_kept].state = sf##_calls[sf##_ci].state;\
+						++sf##_kept;\
+					}\
+					sf##_dst->n = sf##_kept;\
+				}\
+				if (s->n_seq == s->m_seq) {\
+					s->m_seq = s->m_seq < 16? 16 : s->m_seq + (s->m_seq>>1);\
+					REALLOC(s->len, s->m_seq);\
+					REALLOC(s->seq, s->m_seq);\
+				}\
+				MALLOC(s->seq[s->n_seq], l);\
+				memcpy(s->seq[s->n_seq], sf##_sq+p->opt->adaLen, l);\
+				s->len[s->n_seq++] = l;\
+				++p->n_seq;\
+				s->sum_len += l;\
+				s->nk += l >= p->opt->k? l - p->opt->k + 1 : 0;\
 				if (s->sum_len >= p->opt->chunk_size)\
 					break;\
 			}\
@@ -935,12 +1000,27 @@ static ha_ct_t *yak_count(const yak_copt_t *opt, const char *fn, int flag, ha_pt
 	pl_data_t pl;
 	gzFile fp = 0;
 	memset(&pl, 0, sizeof(pl_data_t));
-	pl.n_seq = *n_seq; 
+	pl.n_seq = *n_seq;
 	if(ug_rs) {
 		pl.us_in = us;
 	} else if (read_rs) {
 		pl.rs_in = rs;
 		init_UC_Read(&pl.ucr);
+	} else if (asm_opt.meth_bam) {
+		pl.bam_it = meth_bam_iter_open(asm_opt.meth_bam, asm_opt.meth_pileup, asm_opt.meth_threshold);
+		if (!pl.bam_it) return 0;
+		/* pre-size meth_db.reads so its base pointer is stable for the duration
+		 * of kt_pipeline: without this, meth_db_grow_to may realloc the reads
+		 * array during step 0 of chunk N+1 while sketch workers on chunk N are
+		 * dereferencing it */
+		if (meth_db.n_reads == 0) {
+			uint32_t pre_n = meth_bam_count_primary(asm_opt.meth_bam);
+			if (pre_n > 0) {
+				meth_db_grow_to(pre_n);
+				fprintf(stderr, "[M::%s] pre-sized meth_db for %u primary BAM records\n", __func__, pre_n);
+			}
+		}
+		(void)fn;
 	} else {///for 0-th counting, go into here
 		if ((fp = gzopen(fn, "r")) == 0) return 0;
 		pl.ks = kseq_init(fp);
@@ -971,6 +1051,8 @@ static ha_ct_t *yak_count(const yak_copt_t *opt, const char *fn, int flag, ha_pt
 	else kt_pipeline(3, mz1_worker_count, &pl, 3);
 	if (read_rs) {
 		destory_UC_Read(&pl.ucr);
+	} else if (pl.bam_it) {
+		meth_bam_iter_close((meth_bam_iter_t*)pl.bam_it);
 	} else if(!read_rs && !ug_rs) {
 		kseq_destroy(pl.ks);
 		gzclose(fp);
@@ -1017,10 +1099,16 @@ ha_ct_t *ha_count(const hifiasm_opt_t *asm_o, int flag, int HPC, int k, int w, h
 			if(h) n_bs += h->bs;
 		}
 	}**/
-	///asm_opt->num_reads is the number of fastq files
-	for (i = 0; i < (us?1:asm_o->num_reads); ++i){
-		h = yak_count(&opt, asm_o->read_file_names[i], flag|HAF_CREATE_NEW, p0, h, flt_tab, rs, us, &n_seq);
+	if (asm_o->meth_bam && !us) {
+		/* Single BAM input replaces FASTQ list */
+		h = yak_count(&opt, asm_o->meth_bam, flag|HAF_CREATE_NEW, p0, h, flt_tab, rs, us, &n_seq);
 		if(h) n_bs += h->bs;
+	} else {
+		///asm_opt->num_reads is the number of fastq files
+		for (i = 0; i < (us?1:asm_o->num_reads); ++i){
+			h = yak_count(&opt, asm_o->read_file_names[i], flag|HAF_CREATE_NEW, p0, h, flt_tab, rs, us, &n_seq);
+			if(h) n_bs += h->bs;
+		}
 	}
 	if(h) h->bs = n_bs;	
 	if (h && opt.bf_shift > 0)

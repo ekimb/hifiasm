@@ -170,6 +170,11 @@ typedef struct {
     int64_t rl_cut;
     int64_t sc_cut;
 
+    /* Methylation-aware minimizers (replaces sequence input with --bam) */
+    char *meth_bam;
+    char *meth_pileup;
+    float meth_threshold;
+
 } hifiasm_opt_t;
 
 extern hifiasm_opt_t asm_opt;

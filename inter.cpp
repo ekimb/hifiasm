@@ -8,6 +8,7 @@
 #include "khash.h"
 #include "kalloc.h"
 #include "kthread.h"
+#include "meth.h"
 #include "inter.h"
 #include "Overlaps.h"
 #include "CommandLines.h"
@@ -2256,7 +2257,7 @@ st_mt_t *sp, mg_tbuf_t *b, int32_t w, int32_t k, int32_t hpc, int32_t mz_sd, int
     hash  = __ac_Wang_hash(hash);
 
     mz->n = 0;
-    mz2_ha_sketch(qseq, qlen, w, k, 0, hpc, mz, ha_flt_tab, mz_sd, NULL, NULL, NULL, -1, -1, -1, sp, mz_rewin, 1, NULL);
+    mz2_ha_sketch(qseq, qlen, w, k, HA_RID_NO_METH, hpc, mz, ha_flt_tab, mz_sd, NULL, NULL, NULL, -1, -1, -1, sp, mz_rewin, 1, NULL, NULL, 0);
 	///a[]->y: weight(8)seg_id(8)flag(8)span(8)pos(32);--->query
     ///a[]->x: rid(31)rev(1)rpos(33);--->reference
     a = collect_seed_hits(b->km, opt, 1/**opt->hap_n**/, ha_flt_tab, ha_idx, ug, mz, &n_a, &rep_len, &n_mini_pos, &mini_pos);

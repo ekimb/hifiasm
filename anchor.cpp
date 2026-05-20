@@ -7,6 +7,7 @@
 #include "kalloc.h"
 #include "Overlaps.h"
 #include "Levenshtein_distance.h"
+#include "meth.h"
 
 #define HA_KMER_GOOD_RATIO 0.333
 #define OFL 0.95
@@ -107,7 +108,7 @@ void ha_get_new_candidates(ha_abuf_t *ab, int64_t rid, UC_Read *ucr, overlap_reg
 	rlen = Get_READ_LENGTH(R_INF, rid); // read length
 
 	// get the list of anchors
-	mz1_ha_sketch(ucr->seq, ucr->length, asm_opt.mz_win, asm_opt.k_mer_length, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+	mz1_ha_sketch(ucr->seq, ucr->length, asm_opt.mz_win, asm_opt.k_mer_length, (uint32_t)rid, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
 		ab->old_mz_m = ab->mz.m;
@@ -236,7 +237,7 @@ void ha_get_new_ul_candidates(ha_abufl_t *ab, int64_t rid, char* rs, int64_t rl,
 	ab->mz.n = 0, ab->n_a = 0;
 
 	// get the list of anchors
-	mz2_ha_sketch(rs, rl, mz_w, mz_k, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, km);
+	mz2_ha_sketch(rs, rl, mz_w, mz_k, HA_RID_NO_METH, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, km, NULL, 0);
 	
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
@@ -430,8 +431,8 @@ void ha_get_inter_candidates(ha_abufl_t *ab, uint64_t id, char* r, uint64_t rlen
 	ab->mz.n = 0, ab->n_a = 0;
 
 	// get the list of anchors
-    mz2_ha_sketch(r, rlen, rw, rk, 0, is_hpc, &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct,   
-    NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 1, NULL);
+    mz2_ha_sketch(r, rlen, rw, rk, HA_RID_NO_METH, is_hpc, &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct,
+    NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 1, NULL, NULL, 0);
 	
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
@@ -817,7 +818,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 	clear_Candidates_list(cl); ab->mz.n = 0, ab->n_a = 0;
 	
 	// get the list of anchors
-	mz2_ha_sketch(rs, rl, mz_w, mz_k, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+	mz2_ha_sketch(rs, rl, mz_w, mz_k, HA_RID_NO_METH, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
@@ -905,7 +906,7 @@ uint32_t *low_occ)
 	clear_Candidates_list(cl); ab->mz.n = 0, ab->n_a = 0;
 	
 	// get the list of anchors
-	mz2_ha_sketch(rs, rl, mz_w, mz_k, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+	mz2_ha_sketch(rs, rl, mz_w, mz_k, HA_RID_NO_METH, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
@@ -984,11 +985,11 @@ uint32_t *low_occ)
 }
 
 
-void minimizers_qgen0(ha_abuf_t *ab, char* rs, int64_t rl, uint64_t mz_w, uint64_t mz_k, Candidates_list *cl, kvec_t_u8_warp* k_flag, 
+void minimizers_qgen0(ha_abuf_t *ab, uint32_t rid, char* rs, int64_t rl, uint64_t mz_w, uint64_t mz_k, Candidates_list *cl, kvec_t_u8_warp* k_flag,
 void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ)
 {
 	// fprintf(stderr, "+[M::%s]\n", __func__);
-	uint64_t i, k, l, max_cnt = UINT32_MAX, min_cnt = 0; int n, j; ha_mz1_t *z; seed1_t *s; 
+	uint64_t i, k, l, max_cnt = UINT32_MAX, min_cnt = 0; int n, j; ha_mz1_t *z; seed1_t *s;
 	if(high_occ) {
 		max_cnt = (*high_occ);
 		if(max_cnt < 2) max_cnt = 2;
@@ -998,9 +999,9 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 		if(min_cnt < 2) min_cnt = 2;
 	}
 	clear_Candidates_list(cl); ab->mz.n = 0, ab->n_a = 0;
-	
+
 	// get the list of anchors
-	mz1_ha_sketch(rs, rl, mz_w, mz_k, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+	mz1_ha_sketch(rs, rl, mz_w, mz_k, rid, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
@@ -1080,11 +1081,11 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 	cl->length = ab->n_a;
 }
 
-void minimizers_qgen0_amz(ha_abuf_t *ab, char* rs, int64_t rl, uint64_t mz_w, uint64_t mz_k, Candidates_list *cl, kvec_t_u8_warp* k_flag, 
+void minimizers_qgen0_amz(ha_abuf_t *ab, uint32_t rid, char* rs, int64_t rl, uint64_t mz_w, uint64_t mz_k, Candidates_list *cl, kvec_t_u8_warp* k_flag,
 void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ)
 {
 	// fprintf(stderr, "+[M::%s]\n", __func__);
-	uint64_t i, k, l, max_cnt = UINT32_MAX, min_cnt = 0; int n, j; ha_mz1_t *z; seed1_t *s; 
+	uint64_t i, k, l, max_cnt = UINT32_MAX, min_cnt = 0; int n, j; ha_mz1_t *z; seed1_t *s;
 	if(high_occ) {
 		max_cnt = (*high_occ);
 		if(max_cnt < 2) max_cnt = 2;
@@ -1094,9 +1095,9 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 		if(min_cnt < 2) min_cnt = 2;
 	}
 	clear_Candidates_list(cl); ab->mz.n = 0, ab->n_a = 0;
-	
+
 	// get the list of anchors
-	mz1_ha_sketch(rs, rl, mz_w, mz_k, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+	mz1_ha_sketch(rs, rl, mz_w, mz_k, rid, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, ha_flt_tab, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 
 	// minimizer of queried read
 	if (ab->mz.m > ab->old_mz_m) {
@@ -2307,14 +2308,14 @@ void h_ec_lchain(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint64_t mz
 	int64_t max_skip, max_iter, max_dis, quick_check; double chn_pen_gap, chn_pen_skip;
 	set_lchain_dp_op(is_accurate, mz_k, &max_skip, &max_iter, &max_dis, &chn_pen_gap, &chn_pen_skip, &quick_check);
 	// minimizers_gen(ab, rs, rl, mz_w, mz_k, cl, k_flag, ha_flt_tab, ha_idx, dbg_ct, sp, high_occ, low_occ);
-	minimizers_qgen0(ab, rs, rl, mz_w, mz_k, cl, k_flag, ha_flt_tab, ha_idx, rref, dbg_ct, sp, high_occ, low_occ);
+	minimizers_qgen0(ab, rid, rs, rl, mz_w, mz_k, cl, k_flag, ha_flt_tab, ha_idx, rref, dbg_ct, sp, high_occ, low_occ);
 	// lchain_gen(cl, overlap_list, rid, rl, NULL, uref, apend_be, f_cigar, max_n_chain, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, quick_check, gen_off);
 	// lchain_qgen(cl, overlap_list, rid, rl, NULL, uref, apend_be, f_cigar, max_n_chain, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, quick_check, gen_off);
 	///no need to sort here, overlap_list has been sorted at lchain_gen
 	lchain_qgen_mcopy_fast(cl, overlap_list, rid, rl, rref, apend_be, max_n_chain, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, quick_check, gen_off, mcopy_num, mcopy_rate, chain_cutoff, mcopy_khit_cut, sp, ocv_w);
 }
 
-void h_ec_lchain_amz(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint64_t mz_w, uint64_t mz_k, All_reads *rref, overlap_region_alloc *overlap_list, Candidates_list *cl, double bw_thres, 
+void h_ec_lchain_amz(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint64_t mz_w, uint64_t mz_k, All_reads *rref, overlap_region_alloc *overlap_list, Candidates_list *cl, double bw_thres,
 								 int max_n_chain, int apend_be, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ, uint32_t is_accurate, uint32_t gen_off, int64_t enable_mcopy, double mcopy_rate, uint32_t chain_cutoff, uint32_t mcopy_khit_cut, uint64_t ocv_w)
 {
 	extern void *ha_flt_tab;
@@ -2322,17 +2323,137 @@ void h_ec_lchain_amz(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint64_
 	int64_t max_skip, max_iter, max_dis, quick_check; double chn_pen_gap, chn_pen_skip;
 	set_lchain_dp_op(is_accurate, mz_k, &max_skip, &max_iter, &max_dis, &chn_pen_gap, &chn_pen_skip, &quick_check);
 	// minimizers_gen(ab, rs, rl, mz_w, mz_k, cl, k_flag, ha_flt_tab, ha_idx, dbg_ct, sp, high_occ, low_occ);
-	minimizers_qgen0_amz(ab, rs, rl, mz_w, mz_k, cl, k_flag, ha_flt_tab, ha_idx, rref, dbg_ct, sp, high_occ, low_occ);
+	minimizers_qgen0_amz(ab, rid, rs, rl, mz_w, mz_k, cl, k_flag, ha_flt_tab, ha_idx, rref, dbg_ct, sp, high_occ, low_occ);
 	// lchain_gen(cl, overlap_list, rid, rl, NULL, uref, apend_be, f_cigar, max_n_chain, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, quick_check, gen_off);
 	// lchain_qgen(cl, overlap_list, rid, rl, NULL, uref, apend_be, f_cigar, max_n_chain, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, quick_check, gen_off);
 	///no need to sort here, overlap_list has been sorted at lchain_gen
 	lchain_qgen_mcopy_fast(cl, overlap_list, rid, rl, rref, apend_be, max_n_chain, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, quick_check, gen_off, enable_mcopy, mcopy_rate, chain_cutoff, mcopy_khit_cut, sp, ocv_w);
 }
 
-uint64_t recalu_minimizer0(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k, uint64_t mz_h, tiny_queue_t *tq, uint64_t *rpos, uint64_t *rspan)
+/* ----- methylation-aware hash recompute ---------------------------------- *
+ * Helpers used by the recalu_minimizer* family to recompute the k-mer hash
+ * the way ha_sketch does so that stored
+ * meth-aware minimizer hashes can be verified on
+ * the target side: Pre-scans the working buffer for CpG dyads, tracking each
+ * dyad's raw position and its HPC-slot index (mirroring
+ * the main loop's slot counter). At hash-check time, mh_fwd / mh_rc are
+ * XOR-folded from per-CpG meth_mark_mix(offset_hpc, state) terms looked up in
+ * meth_db.reads[tid] at position (marks_off + cpg_raw_in_buffer). For an rc-
+ * materialized buffer, the caller passes marks_off pre-adjusted so that
+ * marks_off + cpg_raw maps to the original target's forward dyad-C position.
+ * When tid == HA_RID_NO_METH or meth_db isn't loaded, meth_on stays 0 and the
+ * caller uses the stock plain hash path. */
+typedef struct {
+	int meth_on;
+	const meth_call_t *marks;
+	uint32_t marks_n;
+	uint32_t *cpg;          /* raw position (in buffer coords) of each dyad's C */
+	uint32_t *cpg_hpc;      /* HPC-slot index in the buffer (same slot semantics as ha_sketch's tl) */
+	int32_t  *cpg_mark_pos; /* meth_db.reads[tid] position to look up for each cpg */
+	uint32_t  cpg_n;
+	uint32_t  cpg_lo, cpg_hi;
+} recalu_meth_ctx_t;
+
+/* `marks_off` and `marks_sign` define the linear map from a CpG's raw position
+ * in the buffer to its meth_db lookup position: mark_pos = marks_off + sign*p.
+ * For a forward target slice starting at fwd offset s_fwd: marks_sign=+1,
+ * marks_off=s_fwd. For an rc-materialized buffer of a forward target slice
+ * at fwd offset s_fwd and length len: marks_sign=-1, marks_off=s_fwd+len-2
+ * (the dyad C in the rc'd buffer at pos p corresponds to the original-target
+ * forward C at s_fwd+len-2-p). */
+static inline void recalu_meth_ctx_init(recalu_meth_ctx_t *ctx, uint32_t tid,
+		const char *s, int64_t len, int is_hpc, int64_t marks_off, int marks_sign, void *km)
+{
+	memset(ctx, 0, sizeof(*ctx));
+	ctx->meth_on = (tid != HA_RID_NO_METH && meth_db_loaded() && (uint64_t)tid < meth_db.n_reads);
+	if (!ctx->meth_on) return;
+	ctx->marks = meth_db.reads[tid].a;
+	ctx->marks_n = meth_db.reads[tid].n;
+	if (len < 2) return;
+	KMALLOC(km, ctx->cpg, (size_t)(len/2 + 1));
+	KMALLOC(km, ctx->cpg_hpc, (size_t)(len/2 + 1));
+	KMALLOC(km, ctx->cpg_mark_pos, (size_t)(len/2 + 1));
+	uint32_t slot = 0; int64_t z = 0;
+	while (z < len) {
+		uint8_t bc = seq_nt4_table[(uint8_t)s[z]];
+		int64_t run_end = z + 1;
+		if (bc >= 4) { z = run_end; continue; }
+		if (is_hpc) {
+			while (run_end < len && seq_nt4_table[(uint8_t)s[run_end]] == bc) run_end++;
+		}
+		if ((s[z] == 'C' || s[z] == 'c') && run_end < len) {
+			char g = s[run_end];
+			if (g == 'G' || g == 'g') {
+				uint32_t p = (uint32_t)(run_end - 1);
+				ctx->cpg[ctx->cpg_n]          = p;
+				ctx->cpg_hpc[ctx->cpg_n]      = slot;
+				ctx->cpg_mark_pos[ctx->cpg_n] = (int32_t)marks_off + marks_sign * (int32_t)p;
+				ctx->cpg_n++;
+			}
+		}
+		z = run_end;
+		slot++;
+	}
+}
+
+static inline void recalu_meth_ctx_free(recalu_meth_ctx_t *ctx, void *km)
+{
+	if (ctx->cpg) kfree(km, ctx->cpg);
+	if (ctx->cpg_hpc) kfree(km, ctx->cpg_hpc);
+	if (ctx->cpg_mark_pos) kfree(km, ctx->cpg_mark_pos);
+}
+
+/* Binary search marks[] for position == pos. marks are sorted ascending by
+ * position. Returns state (0 or 1); 0 if no entry — confident methylation
+ * would have produced one (matches ha_sketch's default). */
+static inline uint8_t recalu_meth_lookup_state(const meth_call_t *marks, uint32_t marks_n, int32_t pos)
+{
+	if (pos < 0) return 0;
+	int32_t lo = 0, hi = (int32_t)marks_n;
+	while (lo < hi) {
+		int32_t mid = (lo + hi) >> 1;
+		if ((int32_t)marks[mid].position < pos) lo = mid + 1;
+		else hi = mid;
+	}
+	if (lo < (int32_t)marks_n && (int32_t)marks[lo].position == pos)
+		return marks[lo].state;
+	return 0;
+}
+
+/* Per-iteration canonical meth-aware hash. lp/fp are the k-mer's last/first
+ * raw positions in the buffer (inclusive, lp = end-of-kmer); first_slot is
+ * its first HPC-slot index. Advances cpg_lo/cpg_hi (the cpg window in buffer
+ * coords) as the walk progresses; marks lookups are by binary search so the
+ * helper works identically for forward and rc-materialized buffers. */
+static inline uint64_t recalu_meth_hash(recalu_meth_ctx_t *ctx,
+		int32_t lp, int32_t fp, uint32_t first_slot, int32_t mz_k,
+		const uint64_t kmer[4])
+{
+	while (ctx->cpg_hi < ctx->cpg_n && ctx->cpg[ctx->cpg_hi] < (uint32_t)lp) ctx->cpg_hi++;
+	while (ctx->cpg_lo < ctx->cpg_hi && ctx->cpg[ctx->cpg_lo] < (uint32_t)fp) ctx->cpg_lo++;
+	uint64_t mh_fwd = 0, mh_rc = 0;
+	for (uint32_t c_i = ctx->cpg_lo; c_i < ctx->cpg_hi; ++c_i) {
+		uint8_t st = recalu_meth_lookup_state(ctx->marks, ctx->marks_n, ctx->cpg_mark_pos[c_i]);
+		uint32_t off = ctx->cpg_hpc[c_i] - first_slot;
+		mh_fwd ^= meth_mark_mix(off, st);
+		mh_rc  ^= meth_mark_mix((uint32_t)mz_k - 2u - off, st);
+	}
+	uint64_t hs_fwd = yak_hash64_64(kmer[0]) + yak_hash64_64(kmer[1]) + mh_fwd;
+	uint64_t hs_rc  = yak_hash64_64(kmer[2]) + yak_hash64_64(kmer[3]) + mh_rc;
+	return hs_fwd <= hs_rc ? hs_fwd : hs_rc;
+}
+
+/* Forward-walking core for recalu_minimizer0 / recalu_minimizer0_adv. Behaves
+ * identically to the original plain-hash path when meth_db isn't loaded, and
+ * adds the same per-CpG meth-mix as ha_sketch when it is. `marks_sign` and
+ * `marks_off` together map a CpG's raw position in `s` to its meth_db lookup
+ * position (see recalu_meth_ctx_init). */
+static uint64_t recalu_minimizer0_core(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k, uint64_t mz_h, tiny_queue_t *tq, uint64_t *rpos, uint64_t *rspan, uint32_t tid, int64_t marks_off, int marks_sign, void *km)
 {
 	uint64_t k, l, shift1 = mz_k - 1, mask = (1ULL<<mz_k) - 1, kmer[4] = {0,0,0,0}, c, z, hs; int64_t mz_l, mz_span;
 	(*rpos) = (*rspan) = (uint64_t)-1;
+	recalu_meth_ctx_t mctx; recalu_meth_ctx_init(&mctx, tid, s, len, is_hpc, marks_off, marks_sign, km);
+	uint64_t ret = 0;
 	if(is_hpc) {
 		tq->front = tq->count = 0;
 		for (k = 1, l = 0, mz_l = mz_span = 0; k <= len; ++k) {
@@ -2348,10 +2469,15 @@ uint64_t recalu_minimizer0(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k,
 					mz_l++; mz_span += (k - l);
 					tq_push(tq, k - l); if (tq->count > mz_k) mz_span -= tq_shift(tq);
 					if(mz_l >= mz_k && mz_span < 256) {
-						hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
+						if (mctx.meth_on) {
+							hs = recalu_meth_hash(&mctx, (int32_t)(k - 1), (int32_t)(k - mz_span),
+									(uint32_t)(mz_l - mz_k), (int32_t)mz_k, kmer);
+						} else {
+							hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
+						}
 						if(mz_h == hs) {
 							(*rpos) = k - 1; (*rspan) = mz_span;
-							return 1;
+							ret = 1; goto cleanup;
 						}
 					}
 				} else {
@@ -2373,10 +2499,15 @@ uint64_t recalu_minimizer0(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k,
 				z = kmer[1] < kmer[3]? 0 : 1; /** strand**/
 				mz_l++; mz_span++; if(mz_span > mz_k) mz_span = mz_k;
 				if(mz_l >= mz_k) {
-					hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
+					if (mctx.meth_on) {
+						hs = recalu_meth_hash(&mctx, (int32_t)k, (int32_t)(k - mz_span + 1),
+								(uint32_t)(mz_l - mz_k), (int32_t)mz_k, kmer);
+					} else {
+						hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
+					}
 					if(mz_h == hs) {
 						(*rpos) = k; (*rspan) = mz_span;
-						return 1;
+						ret = 1; goto cleanup;
 					}
 				}
 			} else {
@@ -2384,122 +2515,42 @@ uint64_t recalu_minimizer0(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k,
 			}
 		}
 	}
-	
-	return 0;
+
+cleanup:
+	recalu_meth_ctx_free(&mctx, km);
+	return ret;
 }
 
-uint64_t recalu_minimizer0_adv(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k, uint64_t mz_h, uint64_t rev, tiny_queue_t *tq, uint64_t *rpos, uint64_t *rspan)
+/* Public wrapper for the forward-walking verifier. marks_off / marks_sign
+ * default to (s_fwd_target, +1) for a forward target slice. */
+uint64_t recalu_minimizer0(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k, uint64_t mz_h, tiny_queue_t *tq, uint64_t *rpos, uint64_t *rspan, uint32_t tid, int64_t marks_off, void *km)
 {
-	uint64_t k, l, shift1 = mz_k - 1, mask = (1ULL<<mz_k) - 1, kmer[4] = {0,0,0,0}, c, z, hs; int64_t mz_l, mz_span;
-	(*rpos) = (*rspan) = (uint64_t)-1;
-	if(!rev) {
-		if(is_hpc) {
-			tq->front = tq->count = 0;
-			for (k = 1, l = 0, mz_l = mz_span = 0; k <= len; ++k) {
-				if (k == len || seq_nt4_table[(uint8_t)s[k]] != seq_nt4_table[(uint8_t)s[l]]) {
-					c = seq_nt4_table[(uint8_t)s[l]];
-					if(c < 4) {
-						kmer[0] = (kmer[0] << 1 | (c&1))  & mask;/**forward k-mer**/
-						kmer[1] = (kmer[1] << 1 | (c>>1)) & mask;
-						kmer[2] = kmer[2] >> 1 | (uint64_t)(1 - (c&1))  << shift1; /**reverse k-mer**/
-						kmer[3] = kmer[3] >> 1 | (uint64_t)(1 - (c>>1)) << shift1;
-						if (kmer[1] == kmer[3]) continue; /** skip "symmetric k-mers" as we don't know it strand**/
-						z = kmer[1] < kmer[3]? 0 : 1; /** strand**/
-						mz_l++; mz_span += (k - l);
-						tq_push(tq, k - l); if (tq->count > mz_k) mz_span -= tq_shift(tq);
-						if(mz_l >= mz_k && mz_span < 256) {
-							hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
-							if(mz_h == hs) {
-								(*rpos) = k - 1; (*rspan) = mz_span;
-								return 1;
-							}
-						}
-					} else {
-						mz_l = mz_span = 0;
-					}
+	return recalu_minimizer0_core(s, len, is_hpc, mz_k, mz_h, tq, rpos, rspan, tid, marks_off, +1, km);
+}
 
-					l = k;
-				}
-			}
-		} else {
-			for (k = 0, mz_l = mz_span = 0; k < len; ++k) {
-				c = seq_nt4_table[(uint8_t)s[k]];
-				if(c < 4) {
-					kmer[0] = (kmer[0] << 1 | (c&1))  & mask;/**forward k-mer**/
-					kmer[1] = (kmer[1] << 1 | (c>>1)) & mask;
-					kmer[2] = kmer[2] >> 1 | (uint64_t)(1 - (c&1))  << shift1; /**reverse k-mer**/
-					kmer[3] = kmer[3] >> 1 | (uint64_t)(1 - (c>>1)) << shift1;
-					if (kmer[1] == kmer[3]) continue; /** skip "symmetric k-mers" as we don't know it strand**/
-					z = kmer[1] < kmer[3]? 0 : 1; /** strand**/
-					mz_l++; mz_span++; if(mz_span > mz_k) mz_span = mz_k;
-					if(mz_l >= mz_k) {
-						hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
-						if(mz_h == hs) {
-							(*rpos) = k; (*rspan) = mz_span;
-							return 1;
-						}
-					}
-				} else {
-					mz_l = mz_span = 0;
-				}
-			}
-		}
-	} else {
-		uint8_t ch[5] = {3, 2, 1, 0, 5};
-		if(is_hpc) {
-			tq->front = tq->count = 0;
-			for (k = 1, l = 0, mz_l = mz_span = 0; k <= len; ++k) {
-				if (k == len || seq_nt4_table[(uint8_t)s[len-k-1]] != seq_nt4_table[(uint8_t)s[len-l-1]]) {
-					c = ch[seq_nt4_table[(uint8_t)s[len-l-1]]];
-					if(c < 4) {
-						kmer[0] = (kmer[0] << 1 | (c&1))  & mask;/**forward k-mer**/
-						kmer[1] = (kmer[1] << 1 | (c>>1)) & mask;
-						kmer[2] = kmer[2] >> 1 | (uint64_t)(1 - (c&1))  << shift1; /**reverse k-mer**/
-						kmer[3] = kmer[3] >> 1 | (uint64_t)(1 - (c>>1)) << shift1;
-						if (kmer[1] == kmer[3]) continue; /** skip "symmetric k-mers" as we don't know it strand**/
-						z = kmer[1] < kmer[3]? 0 : 1; /** strand**/
-						mz_l++; mz_span += (k - l);
-						tq_push(tq, k - l); if (tq->count > mz_k) mz_span -= tq_shift(tq);
-						if(mz_l >= mz_k && mz_span < 256) {
-							hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
-							if(mz_h == hs) {
-								(*rpos) = k - 1; (*rspan) = mz_span;
-								return 1;
-							}
-						}
-					} else {
-						mz_l = mz_span = 0;
-					}
-
-					l = k;
-				}
-			}
-		} else {
-			for (k = 0, mz_l = mz_span = 0; k < len; ++k) {
-				c = ch[seq_nt4_table[(uint8_t)s[len-k-1]]];
-				if(c < 4) {
-					kmer[0] = (kmer[0] << 1 | (c&1))  & mask;/**forward k-mer**/
-					kmer[1] = (kmer[1] << 1 | (c>>1)) & mask;
-					kmer[2] = kmer[2] >> 1 | (uint64_t)(1 - (c&1))  << shift1; /**reverse k-mer**/
-					kmer[3] = kmer[3] >> 1 | (uint64_t)(1 - (c>>1)) << shift1;
-					if (kmer[1] == kmer[3]) continue; /** skip "symmetric k-mers" as we don't know it strand**/
-					z = kmer[1] < kmer[3]? 0 : 1; /** strand**/
-					mz_l++; mz_span++; if(mz_span > mz_k) mz_span = mz_k;
-					if(mz_l >= mz_k) {
-						hs = yak_hash64_64(kmer[z<<1|0]) + yak_hash64_64(kmer[z<<1|1]);
-						if(mz_h == hs) {
-							(*rpos) = k; (*rspan) = mz_span;
-							return 1;
-						}
-					}
-				} else {
-					mz_l = mz_span = 0;
-				}
-			}
+/* recalu_minimizer0_adv with rev=1 originally walked `s` from right to left
+ * while complementing, which is equivalent to walking the rc of `s` from left
+ * to right. The returned rpos is in walk-coords
+ * just as in the original. */
+uint64_t recalu_minimizer0_adv(char *s, uint64_t len, uint64_t is_hpc, int64_t mz_k, uint64_t mz_h, uint64_t rev, tiny_queue_t *tq, uint64_t *rpos, uint64_t *rspan, uint32_t tid, int64_t marks_off, void *km)
+{
+	if (!rev) {
+		return recalu_minimizer0_core(s, len, is_hpc, mz_k, mz_h, tq, rpos, rspan, tid, marks_off, +1, km);
+	}
+	/* Materialize rc of `s`. we want the ASCII letter so the
+	 * rest of the loop keeps working unchanged. */
+	static const char nt_comp_ascii[5] = {'T','G','C','A','N'};
+	char *s_rc = NULL;
+	if (len > 0) {
+		KMALLOC(km, s_rc, (size_t)len);
+		for (int64_t i = 0; i < (int64_t)len; ++i) {
+			uint8_t b = seq_nt4_table[(uint8_t)s[(int64_t)len - 1 - i]];
+			s_rc[i] = (b < 4) ? nt_comp_ascii[b] : 'N';
 		}
 	}
-	
-	return 0;
+	uint64_t ret = recalu_minimizer0_core(s_rc, len, is_hpc, mz_k, mz_h, tq, rpos, rspan, tid, marks_off + (int64_t)len - 2, -1, km);
+	if (s_rc) kfree(km, s_rc);
+	return ret;
 }
 
 
@@ -2642,7 +2693,7 @@ uint64_t recalu_minimizer(uint64_t rid, anchor1_t *z, asg16_v *sc, int64_t *iok,
 		}
 	}
 
-	if(recalu_minimizer0(str, e1 - s1, !(asm_opt.flag & HA_F_NO_HPC), mz_k, mz_h, tq, &rpos, &rspan)) {
+	if(recalu_minimizer0(str, e1 - s1, !(asm_opt.flag & HA_F_NO_HPC), mz_k, mz_h, tq, &rpos, &rspan, (uint32_t)id, s1, NULL)) {
 		rpos += s1;
 		z->srt >>= 32; z->srt <<= 32; z->srt |= rpos; z->other_off = rspan;
 		// fprintf(stderr, "-1-[M::%s]\trid::%lu\ttid::%ld\t%c\trg1::[%ld,%ld)\trg0::[%ld,%ld)\tspan::%ld\n", __func__, rid, id, "+-"[(z->srt>>32)&1], s1, e1, s0, e0, e0 - s0);
@@ -2880,7 +2931,7 @@ uint64_t recalu_minimizer_bd(uint64_t rid, anchor1_t *z, asg16_v *sc, int64_t *i
 			}
 		}
 
-		if(recalu_minimizer0(str, e1 - s1, !(asm_opt.flag & HA_F_NO_HPC), mz_k, mz_h, tq, &rpos, &rspan)) {
+		if(recalu_minimizer0(str, e1 - s1, !(asm_opt.flag & HA_F_NO_HPC), mz_k, mz_h, tq, &rpos, &rspan, (uint32_t)id, s1, NULL)) {
 			rpos += s1;
 		}
 	}
@@ -2920,7 +2971,7 @@ uint64_t recalu_minimizer_bd(uint64_t rid, anchor1_t *z, asg16_v *sc, int64_t *i
 }
 
 
-uint64_t recalu_minimizer_non_retrieve(uint64_t rid, anchor1_t *z, asg16_v *sc, int64_t *iok, int64_t *ink, int64_t *ick, uint64_t mz_k, uint64_t mz_h, tiny_queue_t *tq, char *tstr, int64_t tl, uint64_t trev/** , char *qstr, uint64_t qs, uint64_t qe**/)
+uint64_t recalu_minimizer_non_retrieve(uint64_t rid, anchor1_t *z, asg16_v *sc, int64_t *iok, int64_t *ink, int64_t *ick, uint64_t mz_k, uint64_t mz_h, tiny_queue_t *tq, char *tstr, int64_t tl, uint64_t trev, uint32_t tid, void *km/** , char *qstr, uint64_t qs, uint64_t qe**/)
 {
 	char *str = NULL; uint64_t rpos, rspan; char c;
 	int64_t ok = *iok, nk = *ink, ck = *ick, cn = sc->n, s0, e0, s1, e1, os, oe, ots, ote, ol, wo[2], wn[2], weo[2], wen[2], ovlp, k; uint16_t op, bq, bt; uint32_t cl;
@@ -3029,9 +3080,10 @@ uint64_t recalu_minimizer_non_retrieve(uint64_t rid, anchor1_t *z, asg16_v *sc, 
 		// if(s1 >= tl || e1 >= tl) return 0;
 		
 		if(trev) str = tstr + tl - e1;
-		else str = tstr + s1; 
+		else str = tstr + s1;
 
-		if(recalu_minimizer0_adv(str, e1 - s1, !(asm_opt.flag & HA_F_NO_HPC), mz_k, mz_h, trev, tq, &rpos, &rspan)) {
+		int64_t str_fwd_off = trev ? (tl - e1) : s1;
+		if(recalu_minimizer0_adv(str, e1 - s1, !(asm_opt.flag & HA_F_NO_HPC), mz_k, mz_h, trev, tq, &rpos, &rspan, tid, str_fwd_off, km)) {
 			rpos += s1;
 			// z->srt >>= 32; z->srt <<= 32; z->srt |= rpos; z->other_off = rspan;
 			// fprintf(stderr, "-1-[M::%s]\trid::%lu\ttid::%ld\t%c\trg1::[%ld,%ld)\trg0::[%ld,%ld)\tspan::%ld\n", __func__, rid, id, "+-"[(z->srt>>32)&1], s1, e1, s0, e0, e0 - s0);
@@ -3495,7 +3547,7 @@ uint64_t h_ec_lchain_re_chn(ha_abuf_t *ab, uint64_t si, uint64_t ei, uint32_t ri
 
 	int64_t ok, nk, ck, n0; uint64_t i, m, tspan, on0; k_mer_hit *p;
 	for (i = si, m = ok = nk = ck = 0; i < ei; i++) {
-		if(!recalu_minimizer_non_retrieve(rid, &(ab->a[i]), &(scc[tid]), &ok, &nk, &ck, mz_k, ab->mz.a[ab->a[i].self_off].x, tq, ts, tl, trev)) continue;
+		if(!recalu_minimizer_non_retrieve(rid, &(ab->a[i]), &(scc[tid]), &ok, &nk, &ck, mz_k, ab->mz.a[ab->a[i].self_off].x, tq, ts, tl, trev, (uint32_t)tid, NULL)) continue;
 		///debug
 		// thash = ab->mz.a[ab->a[i].self_off].x;
 		
@@ -3554,11 +3606,11 @@ uint64_t h_ec_lchain_re_chn(ha_abuf_t *ab, uint64_t si, uint64_t ei, uint32_t ri
 	return 0;
 }
 
-uint64_t get_mz1(const char *str, int len, int w, int k, uint32_t rid, int is_hpc, ha_abuf_t *ab, const void *hf, ha_pt_t *ha_idx, int sample_dist, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, ha_pt_t *pt, int min_freq, int32_t dp_min_len, float dp_e, st_mt_t *mt, int32_t ws, int32_t is_unique, void *km, uint64_t beg_i)
+uint64_t get_mz1(const char *str, int len, int w, int k, uint32_t rid, int is_hpc, ha_abuf_t *ab, const void *hf, ha_pt_t *ha_idx, int sample_dist, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, ha_pt_t *pt, int min_freq, int32_t dp_min_len, float dp_e, st_mt_t *mt, int32_t ws, int32_t is_unique, void *km, uint64_t beg_i, const meth_call_t *marks_override, uint32_t marks_override_n)
 {
 	ab->mz.n = beg_i;
 	// get the list of anchors
-	mz1_ha_sketch(str, len, w, k, 0, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, hf, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, mt, asm_opt.mz_rewin, 0, NULL);
+	mz1_ha_sketch(str, len, w, k, rid, !(asm_opt.flag & HA_F_NO_HPC), &ab->mz, hf, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, mt, asm_opt.mz_rewin, 0, NULL, marks_override, marks_override_n);
 
 	radix_sort_ha_mz1_v_srt(ab->mz.a + beg_i, ab->mz.a + ab->mz.n);
 
@@ -3579,15 +3631,45 @@ uint64_t get_mz1(const char *str, int len, int w, int k, uint32_t rid, int is_hp
 	return ab->mz.n;
 }
 
-void get_pi_ec_chain(ha_abuf_t *ab, uint64_t rid, uint64_t rl, uint32_t tid, char* ts, uint64_t tl, uint64_t mz_w, uint64_t mz_k, overlap_region_alloc *overlap_list, Candidates_list *cl, double bw_thres, 
-								int apend_be, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ, /**uint32_t is_accurate,**/ uint32_t gen_off, int64_t enable_mcopy, double mcopy_rate, uint32_t mcopy_khit_cut, 
-								int64_t max_skip, int64_t max_iter, int64_t max_dis, int64_t quick_check, double chn_pen_gap, double chn_pen_skip)
+void get_pi_ec_chain(ha_abuf_t *ab, uint64_t rid, uint64_t rl, uint32_t tid, char* ts, uint64_t tl, uint64_t mz_w, uint64_t mz_k, overlap_region_alloc *overlap_list, Candidates_list *cl, double bw_thres,
+								int apend_be, kvec_t_u8_warp* k_flag, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ, /**uint32_t is_accurate,**/ uint32_t gen_off, int64_t enable_mcopy, double mcopy_rate, uint32_t mcopy_khit_cut,
+								int64_t max_skip, int64_t max_iter, int64_t max_dis, int64_t quick_check, double chn_pen_gap, double chn_pen_skip, uint8_t target_is_rc)
 {
 	extern void *ha_flt_tab;
 	extern ha_pt_t *ha_idx;
 	uint64_t rn = ab->mz.n, tn, cn = 0;
 
-	tn = get_mz1(ts, tl, mz_w, mz_k, 0, !(asm_opt.flag & HA_F_NO_HPC), ab, ha_flt_tab, NULL, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, rn);
+	/* Meth-aware overlap detection on the EC re-overlap path:
+	 *
+	 * The query side (rid) was sketched meth-aware in ha_idx; for the target side
+	 * to produce hashes that match the index this sketch also has to be meth-
+	 * aware against tid's marks:
+	 * When target_is_rc==0 ts is forward so the marks line up with ts's CpG
+	 * positions and we just pass rid=tid (default lookup)
+	 * When meth_db isn't loaded or tid is out of range, fall back to
+	 * HA_RID_NO_METH (plain hash). */
+	meth_call_t *sf_flipped = NULL; uint32_t sf_flipped_n = 0;
+	uint32_t sf_sketch_rid = HA_RID_NO_METH;
+	if (meth_db_loaded() && tid != HA_RID_NO_METH && (uint64_t)tid < meth_db.n_reads) {
+		sf_sketch_rid = tid;
+		if (target_is_rc) {
+			const meth_calls_t *src = &meth_db.reads[tid];
+			if (src->n > 0 && tl >= 2) {
+				sf_flipped = (meth_call_t*)malloc((size_t)src->n * sizeof(meth_call_t));
+				/* Walk forward marks high→low so the emitted rc positions come out ascending*/
+				for (uint32_t i = 0; i < src->n; ++i) {
+					const meth_call_t *m = &src->a[src->n - 1 - i];
+					int64_t p_rc = (int64_t)tl - 2 - (int64_t)m->position;
+					if (p_rc < 0 || p_rc >= (int64_t)tl) continue;
+					sf_flipped[sf_flipped_n].position = (uint32_t)p_rc;
+					sf_flipped[sf_flipped_n].state    = m->state;
+					sf_flipped_n++;
+				}
+			}
+		}
+	}
+	tn = get_mz1(ts, tl, mz_w, mz_k, sf_sketch_rid, !(asm_opt.flag & HA_F_NO_HPC), ab, ha_flt_tab, NULL, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, rn, sf_flipped, sf_flipped_n);
+	if (sf_flipped) free(sf_flipped);
 
 	cn = lchain_qgen_mcopy_fast_re0(ab, ha_idx, ab->mz.a, rn, ab->mz.a + rn, tn - rn, tid, cl, high_occ, low_occ);
 
@@ -3607,7 +3689,7 @@ int64_t ug_map_lchain(ha_abufl_t *ab, uint32_t rid, char* rs, uint64_t rl, uint6
 	set_lchain_dp_op(is_accurate, mz_k, &max_skip, &max_iter, &max_dis, &chn_pen_gap, &chn_pen_skip, &quick_check);
 	if((!overlap_list) || (!cl)) {
 		ab->mz.n = 0;
-		mz2_ha_sketch(rs, rl, mz_w, mz_k, rid, is_hpc, &ab->mz, NULL, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+		mz2_ha_sketch(rs, rl, mz_w, mz_k, HA_RID_NO_METH, is_hpc, &ab->mz, NULL, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 		if(res) memcpy(res, ab->mz.a, ab->mz.n * (sizeof((*(ab->mz.a)))));
 		return ab->mz.n;
 	} else {
@@ -3619,14 +3701,14 @@ int64_t ug_map_lchain(ha_abufl_t *ab, uint32_t rid, char* rs, uint64_t rl, uint6
 }
 
 int64_t ug_map_lchain_simple(ha_abufl_t *ab, uint32_t rid, char* rs, uint64_t rl, uint64_t mz_w, uint64_t mz_k, const ul_idx_t *uref, overlap_region_alloc *overlap_list, Candidates_list *cl, double bw_thres,
-								 int max_n_chain, int apend_be, kvec_t_u8_warp* k_flag, overlap_region* f_cigar, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ, uint32_t is_accurate, 
+								 int max_n_chain, int apend_be, kvec_t_u8_warp* k_flag, overlap_region* f_cigar, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, uint32_t *low_occ, uint32_t is_accurate,
 								 uint32_t gen_off, double mcopy_rate, uint32_t mcopy_khit_cut, uint32_t is_hpc, ha_mzl_t *res, uint64_t res_n, ha_mzl_t *idx, uint64_t idx_n, uint64_t mzl_cutoff, uint64_t chain_cutoff)
 {
 	int64_t max_skip, max_iter, max_dis, quick_check; double chn_pen_gap, chn_pen_skip;
 	set_lchain_dp_op(is_accurate, mz_k, &max_skip, &max_iter, &max_dis, &chn_pen_gap, &chn_pen_skip, &quick_check);
 	if((!overlap_list) || (!cl)) {
 		ab->mz.n = 0;
-		mz2_ha_sketch(rs, rl, mz_w, mz_k, rid, is_hpc, &ab->mz, NULL, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL);
+		mz2_ha_sketch(rs, rl, mz_w, mz_k, HA_RID_NO_METH, is_hpc, &ab->mz, NULL, asm_opt.mz_sample_dist, k_flag, dbg_ct, NULL, -1, asm_opt.dp_min_len, -1, sp, asm_opt.mz_rewin, 0, NULL, NULL, 0);
 		if(res) memcpy(res, ab->mz.a, ab->mz.n * (sizeof((*(ab->mz.a)))));
 		return ab->mz.n;
 	} else {
